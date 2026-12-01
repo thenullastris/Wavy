@@ -1,0 +1,55 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build app
+        run: |
+          xcodebuild -project Wavy.xcodeproj -scheme Wavy \
+            -configuration Release -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Get static arm64 ffmpeg
+        run: |
+          curl -fL https://www.osxexperts.net/ffmpeg80arm.zip -o ff.zip
+          unzip -o ff.zip -d ff
+          chmod +x ff/ffmpeg
+          xattr -cr ff
+          enc=$(./ff/ffmpeg -hide_banner -encoders)
+          for e in libmp3lame libvorbis libopus flac aac; do
+            grep -q " $e " <<< "$enc" || { echo "ffmpeg is missing encoder: $e"; exit 1; }
+          done
+
+      - name: Smoke test (encode a 1s tone to every format)
+        run: |
+          for f in mp3 wav m4a flac ogg opus aiff; do
+            ./ff/ffmpeg -nostdin -loglevel error -y -f lavfi -i sine=d=1 test.$f
+          done
+          ls -l test.*
+
+      - name: Bundle ffmpeg, ad-hoc sign, zip
+        run: |
+          APP=build/Build/Products/Release/Wavy.app
+          mkdir -p "$APP/Contents/Resources"
+          cp ff/ffmpeg "$APP/Contents/Resources/ffmpeg"
+          codesign --force -s - "$APP/Contents/Resources/ffmpeg"
+          codesign --force -s - "$APP"
+          ditto -c -k --keepParent "$APP" Wavy.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wavy
+          path: Wavy.zip
