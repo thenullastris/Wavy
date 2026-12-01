@@ -24,7 +24,9 @@ jobs:
 
       - name: Get static arm64 ffmpeg
         run: |
-          curl -fL https://www.osxexperts.net/ffmpeg80arm.zip -o ff.zip
+          get() { curl -fL --retry 5 --retry-delay 10 --retry-all-errors "$1" -o ff.zip; }
+          get "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip" \
+            || get "https://www.osxexperts.net/ffmpeg80arm.zip"
           unzip -o ff.zip -d ff
           chmod +x ff/ffmpeg
           xattr -cr ff
